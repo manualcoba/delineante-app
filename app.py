@@ -8,8 +8,13 @@ import re
 st.set_page_config(page_title="Delineante Industrial IA", layout="centered")
 st.title("Delineante Industrial IA — Croquis a DXF (mm)")
 
-# Clave API de Gemini
-API_KEY = st.secrets["GEMINI_API_KEY"]
+# Configuración limpia de la API Key desde Streamlit Secrets
+try:
+    API_KEY = str(st.secrets["GEMINI_API_KEY"]).strip().replace('"', '').replace("'", "")
+    genai.configure(api_key=API_KEY)
+except Exception:
+    st.error("No se encontró la clave 'GEMINI_API_KEY' en los Secrets de Streamlit.")
+
 archivo_imagen = st.file_uploader(
     "Sube la foto del croquis acotado:", 
     type=["png", "jpg", "jpeg"]
@@ -22,7 +27,6 @@ if archivo_imagen is not None:
     if st.button("🚀 Generar Plano CAD Profesional (DXF)"):
         with st.spinner("La IA está interpretando cotas, formas y geometría..."):
             try:
-                genai.configure(api_key=API_KEY)
                 model = genai.GenerativeModel('gemini-1.5-flash')
 
                 prompt = """
