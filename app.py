@@ -1,161 +1,124 @@
-import streamlit as st
+import cv2
 import ezdxf
-import google.generativeai as genai
+import numpy as np
 from PIL import Image
-import json
-import re
+import streamlit as st
 
-st.set_page_config(page_title="Delineante Industrial IA", layout="centered")
-st.title("Delineante Industrial IA — Croquis a DXF (mm)")
-
-# Configurar API Key
-try:
-    api_key = str(st.secrets["GEMINI_API_KEY"]).strip().replace('"', '').replace("'", "")
-    genai.configure(api_key=api_key)
-except Exception:
-    st.error("Falta configurar 'GEMINI_API_KEY' en los Secrets de Streamlit.")
-    api_key = ""
-
-archivo_imagen = st.file_uploader(
-    "Sube la foto del croquis acotado:", 
-    type=["png", "jpg", "jpeg"]
+st.set_page_config(
+    page_title="Delineante Industrial — Croquis a DXF", layout="centered"
+)
+st.title("🛠️ Delineante Industrial Local — Croquis a DXF")
+st.caption(
+    "Procesamiento local 100% gratuito. Sin APIs externas ni errores de servidor."
 )
 
-if archivo_imagen is not None and api_key:
-    imagen_pil = Image.open(archivo_imagen)
-    st.image(imagen_pil, caption="Croquis cargado", use_container_width=True)
-    
-    if st.button("🚀 Generar Plano CAD Profesional (DXF)"):
-        with st.spinner("La IA está interpretando cotas, formas y geometría..."):
-            try:
-                prompt = """
-                Actúa como un Delineante Industrial Senior experto en CAD técnico.
-                Analiza la imagen del croquis o pieza industrial dibujada a mano.
-                Tu tarea es extraer la geometría PARAMÉTRICA exacta para generar un dibujo CAD preciso en milímetros (mm).
+archivo_imagen = st.file_uploader(
+    "Sube la foto del croquis acotado:", type=["png", "jpg", "jpeg"]
+)
 
-                REGLAS CRÍTICAS DE DELINEACIÓN:
-                1. PREVALENCIA DE COTA: Si una línea está dibujada torcida o corta pero hay un texto/cota que indica un valor (ej: "150"), la entidad CAD DEBE medir exactamente 150.0 mm.
-                2. ORTOGONALIDAD: Los ángulos que parezcan rectos (90º) deben ser exactamente 90.0º.
-                3. CAPAS:
-                   - "01_CONTORNO": Perímetro principal y líneas exteriores visibles.
-                   - "02_DETALLE": Aristas internas, vaciados, taladros.
-                   - "04_COTAS": Líneas de cota y textos numéricos de medida.
-                   - "05_TEXTOS": Anotaciones o nombres de partes.
-                   - "10_EJES": Líneas de centro/ejes de simetría de círculos o piezas.
+if archivo_imagen is not None:
+    # Cargar imagen
+    file_bytes = np.asarray(bytearray(archivo_imagen.read()), dtype=uint8) if 'uint8' in locals() else np.frombuffer(archivo_imagen.read(), np.uint8)
+    img_bgr = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
+    img_gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
 
-                Responde ÚNICAMENTE con un objeto JSON válido con la siguiente estructura, sin texto markdown alrededor:
-                {
-                  "lineas": [
-                    {"x1": 0, "y1": 0, "x2": 100, "y2": 0, "capa": "01_CONTORNO"}
-                  ],
-                  "circulos": [
-                    {"cx": 50, "cy": 50, "radio": 10, "capa": "02_DETALLE"}
-                  ],
-                  "rectangulos": [
-                    {"x": 0, "y": 0, "ancho": 100, "alto": 50, "capa": "01_CONTORNO"}
-                  ],
-                  "textos": [
-                    {"texto": "100 mm", "x": 50, "y": -10, "altura": 5, "capa": "04_COTAS"}
-                  ]
-                }
-                """
+    st.subheader("1. Ajustes de Vectorización")
+    col1, col2 = st.columns(2)
+    with col1:
+        umbral = st.slider(
+            "Sensibilidad de Trazos (Umbral)", 10, 255, 120, step=5
+        )
+        escala_mm = st.number_input(
+            "Milímetros por píxel (Escala)",
+            value=1.0,
+            step=0.1,
+            format="%.2f",
+        )
+    with col2:
+        simplificacion = st.slider(
+            "Ajuste de Líneas (Tolerancia)", 0.5, 10.0, 2.0, step=0.5
+        )
+        min_longitud = st.slider(
+            "Filtrar Ruido (Longitud mín. píxeles)", 5, 100, 15, step=5
+        )
 
-                # Lista de modelos compatibles
-                modelos_a_probar = [
-                    "gemini-2.5-flash-lite",
-                    "gemini-2.5-flash",
-                    "gemini-2.0-flash-lite",
-                    "gemini-1.5-flash-latest",
-                    "gemini-2.5-pro",
-                    "gemini-1.5-pro"
-                ]
+    # Procesamiento de imagen (Filtro Binarización)
+    blurred = cv2.GaussianBlur(img_gray, (5, 5), 0)
+    _, binary = cv2.threshold(blurred, umbral, 255, cv2.THRESH_BINARY_INV)
 
-                texto_respuesta = None
-                ultimo_error = None
+    # Limpieza de pequeñas motas/ruido
+    kernel = np.ones((3, 3), np.uint8)
+    binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, kernel)
 
-                for nombre_modelo in modelos_a_probar:
-                    try:
-                        modelo = genai.GenerativeModel(nombre_modelo)
-                        response = modelo.generate_content([prompt, imagen_pil])
-                        if response and response.text:
-                            texto_respuesta = response.text
-                            break
-                    except Exception as err:
-                        ultimo_error = err
-                        continue
+    # Detección de contornos / entidades vectoriales
+    contours, hierarchy = cv2.findContours(
+        binary, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE
+    )
 
-                if not texto_respuesta:
-                    raise Exception(f"Ningún modelo de Google respondió correctamente. Último error: {ultimo_error}")
+    # Vista previa visual de lo que se va a exportar a CAD
+    preview = img_bgr.copy()
 
-                match_json = re.search(r'\{.*\}', texto_respuesta, re.DOTALL)
-                if match_json:
-                    data = json.loads(match_json.group(0))
-                else:
-                    data = json.loads(texto_respuesta)
+    # Documento CAD DXF
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 4  # Milímetros
+    doc.header["$MEASUREMENT"] = 1
+    msp = doc.modelspace()
 
-                doc = ezdxf.new("R2010")
-                doc.header['$INSUNITS'] = 4  # mm
-                doc.header['$MEASUREMENT'] = 1
-                msp = doc.modelspace()
+    # Capas CAD
+    doc.layers.add(name="01_CONTORNO", color=150)  # Azul
+    doc.layers.add(name="02_DETALLE", color=3)  # Verde
 
-                capas = {
-                    "01_CONTORNO": 150, # Azul
-                    "02_DETALLE": 3,    # Verde
-                    "04_COTAS": 1,      # Rojo
-                    "05_TEXTOS": 30,    # Naranja
-                    "10_EJES": 2        # Amarillo
-                }
-                for nombre, color in capas.items():
-                    doc.layers.add(name=nombre, color=color)
+    entidades_detectadas = 0
 
-                # Líneas
-                for l in data.get("lineas", []):
-                    msp.add_line(
-                        (float(l["x1"]), float(l["y1"])), 
-                        (float(l["x2"]), float(l["y2"])),
-                        dxfattribs={"layer": l.get("capa", "01_CONTORNO")}
-                    )
+    h_img, w_img = img_gray.shape
 
-                # Rectángulos
-                for r in data.get("rectangulos", []):
-                    x, y = float(r["x"]), float(r["y"])
-                    w, h = float(r["ancho"]), float(r["alto"])
-                    pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
-                    msp.add_lwpolyline(
-                        pts, close=True, 
-                        dxfattribs={"layer": r.get("capa", "01_CONTORNO")}
-                    )
+    for cnt in contours:
+        # Filtrar ruido por área / perímetro
+        longitud = cv2.arcLength(cnt, True)
+        if longitud < min_longitud:
+            continue
 
-                # Círculos
-                for c in data.get("circulos", []):
-                    msp.add_circle(
-                        (float(c["cx"]), float(c["cy"])), 
-                        float(c["radio"]),
-                        dxfattribs={"layer": c.get("capa", "02_DETALLE")}
-                    )
+        # Simplificar contornos a segmentos de recta (polígonos CAD)
+        approx = cv2.approxPolyDP(cnt, simplificacion, True)
 
-                # Textos
-                for t in data.get("textos", []):
-                    msp.add_text(
-                        str(t["texto"]),
-                        height=float(t.get("altura", 3.5)),
-                        dxfattribs={
-                            "layer": t.get("capa", "05_TEXTOS"),
-                            "insert": (float(t["x"]), float(t["y"]))
-                        }
-                    )
+        # Convertir coordenadas de píxeles a CAD (eje Y invertido para CAD)
+        puntos_cad = []
+        for pt in approx:
+            px, py = pt[0]
+            # Convertir coordenadas a mm
+            x_mm = float(px) * escala_mm
+            y_mm = float(h_img - py) * escala_mm
+            puntos_cad.append((x_mm, y_mm))
 
-                salida_path = "plano_tecnico_ia.dxf"
-                doc.saveas(salida_path)
+        if len(puntos_cad) >= 2:
+            # Dibujar en CAD
+            msp.add_lwpolyline(
+                puntos_cad,
+                close=True,
+                dxfattribs={"layer": "01_CONTORNO"},
+            )
+            entidades_detectadas += 1
 
-                with open(salida_path, "rb") as file:
-                    st.download_button(
-                        label="📥 Descargar Plano CAD Profesional DXF (mm)",
-                        data=file,
-                        file_name="plano_industrial_ia.dxf",
-                        mime="application/dxf"
-                    )
-                st.success("¡Croquis interpretado y convertido a CAD con éxito!")
+            # Dibujar en la vista previa de imagen (en verde)
+            cv2.drawContours(preview, [approx], -1, (0, 255, 0), 2)
 
-            except Exception as e:
-                st.error(f"Error procesando la imagen: {e}")
+    # Mostrar vista previa
+    st.image(
+        cv2.cvtColor(preview, cv2.COLOR_BGR2RGB),
+        caption=f"Vista Previa CAD ({entidades_detectadas} contornos detectados en verde)",
+        use_container_width=True,
+    )
+
+    # Guardar archivo DXF
+    salida_path = "plano_local.dxf"
+    doc.saveas(salida_path)
+
+    with open(salida_path, "rb") as file:
+        st.download_button(
+            label="📥 Descargar Plano CAD Profesional DXF (mm)",
+            data=file,
+            file_name="plano_industrial.dxf",
+            mime="application/dxf",
+        )
+
+    st.success("¡Croquis vectorizado y convertido a DXF exitosamente!")
