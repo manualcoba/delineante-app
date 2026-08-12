@@ -23,7 +23,7 @@ if archivo_imagen is not None:
         with st.spinner("La IA está interpretando cotas, formas y geometría..."):
             try:
                 genai.configure(api_key=API_KEY)
-                model = genai.GenerativeModel('gemini-2.0-flash')
+                model = genai.GenerativeModel('gemini-2.5-pro')
 
                 prompt = """
                 Actúa como un Delineante Industrial Senior experto en CAD técnico.
