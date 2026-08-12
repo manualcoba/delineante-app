@@ -9,7 +9,7 @@ st.set_page_config(page_title="Delineante Industrial IA", layout="centered")
 st.title("Delineante Industrial IA — Croquis a DXF (mm)")
 
 # Clave API de Gemini
-API_KEY = "AIzaSyCu1ARIylN6MthtMJ2BPAvGQ4HFonS2Or4"
+API_KEY = st.secrets["GEMINI_API_KEY"]
 archivo_imagen = st.file_uploader(
     "Sube la foto del croquis acotado:", 
     type=["png", "jpg", "jpeg"]
@@ -23,7 +23,7 @@ if archivo_imagen is not None:
         with st.spinner("La IA está interpretando cotas, formas y geometría..."):
             try:
                 genai.configure(api_key=API_KEY)
-                model = genai.GenerativeModel('gemini-2.0-flash-lite')
+                model = genai.GenerativeModel('gemini-1.5-flash')
 
                 prompt = """
                 Actúa como un Delineante Industrial Senior experto en CAD técnico.
