@@ -1,5 +1,5 @@
 streamlit
 ezdxf
-opencv-python-headless
-numpy
+google-generativeai
 pillow
+numpy
