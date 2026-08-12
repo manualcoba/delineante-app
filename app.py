@@ -28,7 +28,6 @@ if archivo_imagen is not None and API_KEY:
     if st.button("🚀 Generar Plano CAD Profesional (DXF)"):
         with st.spinner("La IA está interpretando cotas, formas y geometría..."):
             try:
-                # Convertir imagen a base64
                 buffered = io.BytesIO()
                 imagen_pil.save(buffered, format="JPEG")
                 img_b64 = base64.b64encode(buffered.getvalue()).decode("utf-8")
@@ -65,8 +64,6 @@ if archivo_imagen is not None and API_KEY:
                 }
                 """
 
-                # Petición REST directa con la API Key en la URL
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={API_KEY}"
                 headers = {"Content-Type": "application/json"}
                 payload = {
                     "contents": [{
@@ -77,7 +74,15 @@ if archivo_imagen is not None and API_KEY:
                     }]
                 }
 
+                # Intento 1: API v1 estable
+                url = f"https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key={API_KEY}"
                 res = requests.post(url, headers=headers, json=payload)
+
+                # Intento 2: Fallback a gemini-2.5-flash si el anterior responde 404
+                if res.status_code != 200:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={API_KEY}"
+                    res = requests.post(url, headers=headers, json=payload)
+
                 res_data = res.json()
 
                 if res.status_code != 200:
