@@ -9,8 +9,7 @@ st.set_page_config(page_title="Delineante Industrial IA", layout="centered")
 st.title("Delineante Industrial IA — Croquis a DXF (mm)")
 
 # Clave API de Gemini
-API_KEY = "AQ.Ab8RN6LqHs3-HclG00LXhM5VMNhLReaLf5jRIkbmXUDKXzloTg"
-
+API_KEY = "AIzaSyCu1ARIylN6MthtMJ2BPAvGQ4HFonS2Or4"
 archivo_imagen = st.file_uploader(
     "Sube la foto del croquis acotado:", 
     type=["png", "jpg", "jpeg"]
