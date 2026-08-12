@@ -14,7 +14,7 @@ archivo_imagen = st.file_uploader(
 
 if archivo_imagen is not None:
     imagen_pil = Image.open(archivo_imagen)
-    st.image(imagen_pil, caption="Croquis cargado", use_column_width=True)
+    st.image(imagen_pil, caption="Croquis cargado", use_container_width=True)
     
     if st.button("Generar Plano CAD (DXF)"):
         img_np = np.array(imagen_pil.convert('RGB'))
