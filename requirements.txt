@@ -1,5 +1,4 @@
 streamlit
 ezdxf
-google-generativeai
-pillow
-numpy
+google-genai
+Pillow
